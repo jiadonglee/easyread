@@ -242,3 +242,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 .side.dragging .sgroup[data-drop-zone] { background: color-mix(in srgb, var(--accent-soft) 60%, transparent); border-radius: 10px; }
 .side.dragging .srow[data-add] { color: var(--accent); }
 .row[draggable="true"] { cursor: grab; }
+
+#importDlg .import-actions {
+  position: sticky;
+  bottom: -22px;
+  background: var(--surface);
+  padding: 10px 0;
+}
+#githubFiles select { max-width: 100%; }

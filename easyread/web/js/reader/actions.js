@@ -27,6 +27,11 @@
     if (PR.canChat() && PR.feature("chat")) list.push({ k: "chat", label: PR.chatOpen && PR.chatOpen() ? "引用到对话" : "问 AI", icon: "sparkle", fn: () => PR.chatAsk({ anchor: id }) });
     if (hasEn && PR.feature("en")) list.push({ k: "en", label: "原文", icon: "en", fn: () => PR.toggleEn(id) });
     if (keys.length && PR.feature("edit")) list.push({ k: "edit", label: "改译文", icon: "edit", fn: () => { const zh = PR.$("#b-" + CSS.escape(id) + " .zh[data-key]"); zh && PR.editZh(zh); } });
+    if (hasEn && keys.length && PR.feature("edit")) list.push({k:"edit-source", label:"改原文", icon:"edit", fn:() => {
+      PR.toggleEn(id, true);
+      const en = document.getElementById("b-" + id).querySelector('[lang="en"][data-key]');
+      if (en) PR.editZh(en);
+    }});
     if (b.page && PR.feature("pages")) list.push({ k: "page", label: "原页 p." + b.page, icon: "page", fn: () => PR.openPage(b.page, id) });
     // 重译花 token、容易误点：默认关，开了也只放在“⋯”菜单里
     if (keys.length && PR.canAsk() && PR.feature("retranslate")) list.push({ k: "redo", label: "让模型重译这段…", icon: "redo", menuOnly: true, fn: () => retranslate(id) });
@@ -89,7 +94,7 @@
   }
   function copyBlock(id, lang) {
     const b = PR.blockById[id];
-    const t = lang === "en" ? (b.en || b.caption_en || (b.items || []).map((i) => i.en).join("\n")) : PR.blockKeys(b).map(PR.textFor).join("\n");
+    const t = lang === "en" ? PR.blockKeys(b).map(k => PR.textFor(k + "#en")).join("\n") : PR.blockKeys(b).map(PR.textFor).join("\n");
     navigator.clipboard.writeText(PR.plain(t || (b.tex ? "$$" + b.tex + "$$" : ""))).then(() => PR.toast("已复制"));
   }
 

@@ -3,6 +3,11 @@
   "use strict";
   const S = PR.state;
   const body = document.body;
+  if (PR.pid && !window.__EASYREAD_STATIC__) {
+    const link = PR.$("#revisePaper");
+    link.href = "/write?paper=" + encodeURIComponent(PR.pid);
+    link.hidden = false;
+  }
 
   /* 当前阅读的块：视口上部 30% 那条线穿过的块 */
   PR.readingBlock = function () {

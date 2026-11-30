@@ -6,12 +6,13 @@
   /* ---------- 译文取值：key 形如 "s1-p1"、"tab1#caption"、"s1-recs#2" ---------- */
   PR.blockById = {};
   PR.agentText = function (key) {
-    const [id, field] = key.split("#");
+    const [id, field] = key.replace(/#en$/, "").split("#");
+    const lang = key.endsWith("#en") ? "en" : "zh";
     const b = PR.blockById[id];
     if (!b) return "";
-    if (field === "caption") return b.caption_zh || "";
-    if (field != null && /^\d+$/.test(field)) return ((b.items || [])[+field] || {}).zh || "";
-    return b.zh || "";
+    if (field === "caption") return b["caption_" + lang] || "";
+    if (field != null && /^\d+$/.test(field)) return ((b.items || [])[+field] || {})[lang] || "";
+    return b[lang] || "";
   };
   PR.editOf = function (key) { const e = (S.reader.edits || {})[key]; return e && e.zh != null ? e : null; };
   PR.textFor = function (key) { const e = PR.editOf(key); return e ? e.zh : PR.agentText(key); };
@@ -42,14 +43,17 @@
 
   function staleTag(key) { return PR.isStale(key) ? '<button class="stale-tag" data-t="stale" title="你改过这段之后，译者稿又更新了">译者稿有更新</button>' : ""; }
   function zhDiv(key) { return '<div class="zh" data-key="' + PR.esc(key) + '">' + PR.md(PR.textFor(key)) + staleTag(key) + "</div>"; }
-  function enDiv(text) { return text ? '<div class="en" lang="en">' + PR.md(text) + "</div>" : ""; }
+  function enDiv(base, title = false) {
+    const key = base + "#en", text = PR.textFor(key);
+    if (title) return '<span class="en-title" lang="en" data-key="' + PR.esc(key) + '">' + PR.md(text, {cite:false, xref:false}) + '</span>';
+    return text ? '<div class="en" lang="en" data-key="' + PR.esc(key) + '">' + PR.md(text) + "</div>" : ""; }
 
   function captionHtml(b) {
     const key = b.id + "#caption";
     const text = PR.textFor(key);
     const m = text.match(/^([^：:]{1,12})[：:]/);
     const body = m ? '<span class="label">' + PR.esc(m[1]) + "</span>" + PR.md(text.slice(m[1].length)) : PR.md(text);
-    return '<div class="caption"><div class="zh" data-key="' + key + '">' + body + staleTag(key) + "</div>" + enDiv(b.caption_en) + "</div>";
+    return '<div class="caption"><div class="zh" data-key="' + key + '">' + body + staleTag(key) + "</div>" + enDiv(key) + "</div>";
   }
   function cell(c) { return PR.md(String(c), { xref: false, cite: false }).replace(/<br>(\([^<]*\))/g, '<br><span class="sub">$1</span>'); }
   function linkify(t) { return PR.esc(t).replace(/(https?:\/\/[^\s<]+[^\s<.,;)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'); }
@@ -59,12 +63,12 @@
       const tag = (b.level || 1) === 1 ? "h2" : "h3";
       return "<" + tag + ' class="zh" data-key="' + b.id + '">' + (b.num ? '<span class="num">' + PR.esc(b.num) + "</span>" : "") +
         "<span>" + PR.md(PR.textFor(b.id)) + "</span>" + staleTag(b.id) +
-        (b.en ? '<span class="en-title" lang="en">' + PR.md(b.en, { cite: false, xref: false }) + "</span>" : "") + "</" + tag + ">";
+        (b.en ? enDiv(b.id, true) : "") + "</" + tag + ">";
     },
-    para: (b) => zhDiv(b.id) + enDiv(b.en),
+    para: (b) => zhDiv(b.id) + enDiv(b.id),
     list(b) {
       const tag = b.ordered ? "ol" : "ul";
-      return "<" + tag + ">" + (b.items || []).map((it, i) => "<li>" + zhDiv(b.id + "#" + i) + enDiv(it.en) + "</li>").join("") + "</" + tag + ">";
+      return "<" + tag + ">" + (b.items || []).map((it, i) => "<li>" + zhDiv(b.id + "#" + i) + enDiv(b.id + "#" + i) + "</li>").join("") + "</" + tag + ">";
     },
     math: (b) => '<div class="math-row"><div class="math-body">' + PR.tex(b.tex, true) + "</div>" + (b.tag ? '<div class="math-tag">(' + PR.esc(b.tag) + ")</div>" : "") + "</div>",
     table(b) {

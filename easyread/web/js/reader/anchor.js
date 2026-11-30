@@ -94,6 +94,13 @@
     if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
     const range = sel.getRangeAt(0);
     const startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+    const en = startEl && startEl.closest('#paper [lang="en"][data-key]');
+    if (en && en.contains(range.endContainer) && !en.querySelector("textarea")) {
+      const before = range.cloneRange();
+      before.selectNodeContents(en);
+      before.setEnd(range.startContainer, range.startOffset);
+      return {anchor:en.closest(".blk").dataset.id, key:en.dataset.key, quote:range.toString(), offset:before.toString().length, rect:range.getBoundingClientRect()};
+    }
     const zh = startEl && startEl.closest("#paper .zh");
     if (!zh || !zh.contains(range.endContainer) || zh.querySelector("textarea")) return null;
     const text = fullText(zh);
@@ -101,7 +108,7 @@
     const e = offsetOf(zh, range.endContainer, range.endOffset);
     const quote = text.slice(s, e);
     if (!quote.trim()) return null;
-    return { anchor: zh.closest(".blk").dataset.id, key: zh.dataset.key, quote, prefix: text.slice(Math.max(0, s - 32), s), suffix: text.slice(e, e + 32), rect: range.getBoundingClientRect() };
+    return { anchor: zh.closest(".blk").dataset.id, key: zh.dataset.key, offset:s, quote, prefix: text.slice(Math.max(0, s - 32), s), suffix: text.slice(e, e + 32), rect: range.getBoundingClientRect() };
   }
   PR.hasPendingSelection = () => !!pendingSel && selbar().classList.contains("open");
 
@@ -120,6 +127,14 @@
       (PR.canChat && PR.canChat() && PR.feature("chat") ? '<button data-s="chat" title="把这句引用到问 AI（可以引用多段）">' + PR.icon("sparkle", "sm") + (PR.chatOpen && PR.chatOpen() ? "引用到对话" : "问 AI") + "</button>" : "") +
       '<button data-s="en" title="看这段英文">' + PR.icon("en", "sm") + "原文</button>" +
       '<button data-s="copy" title="复制">' + PR.icon("copy", "sm") + "</button>";
+    const source = pendingSel.key.endsWith("#en");
+    if (source) bar.innerHTML = '<button data-s="copy">复制</button>';
+    const host = document.getElementById("b-" + pendingSel.anchor);
+    if (PR.feature("edit") && !host.classList.contains("blk-references")) {
+      if (!source) bar.insertAdjacentHTML("afterbegin", '<button data-s="edit-selected">改译文</button>');
+      if (source || host.querySelector('[data-key="' + CSS.escape(pendingSel.key + "#en") + '"]'))
+        bar.insertAdjacentHTML("afterbegin", '<button data-s="edit-source">改原文</button>');
+    }
     bar.classList.add("open");
     const r = pendingSel.rect, w = bar.offsetWidth;
     const x = Math.min(innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
@@ -132,10 +147,17 @@
 
   PR.selectionAction = function (kind, color) {
     if (!pendingSel) return;
-    const { anchor, key, quote, prefix, suffix } = pendingSel;
+    const { anchor, key, quote, prefix, suffix, offset } = pendingSel;
     selbar().classList.remove("open");
     getSelection().removeAllRanges();
     pendingSel = null;
+    if (kind === "edit-source" || kind === "edit-selected") {
+      const target = kind === "edit-source" && !key.endsWith("#en") ? key + "#en" : key;
+      if (target.endsWith("#en")) PR.toggleEn(anchor, true);
+      const host = document.getElementById("b-" + anchor).querySelector('[data-key="' + CSS.escape(target) + '"]');
+      if (host) PR.editZh(host, {quote, offset, translated:target !== key});
+      return;
+    }
     if (kind === "en") { PR.toggleEn(anchor, true); return; }
     if (kind === "copy") { navigator.clipboard.writeText(quote).then(() => PR.toast("已复制")); return; }
     if (kind === "chat") { PR.chatAsk({ anchor, quote }); return; }

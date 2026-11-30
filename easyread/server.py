@@ -5,6 +5,7 @@ import json
 import mimetypes
 import os
 import sys
+import tempfile
 import threading
 
 import webbrowser
@@ -14,9 +15,10 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import __version__, chat, chat_models, chat_store, cli_models, config, detect, engines, paperdata, pdfwork, prefs
 from .log import log, setup as setup_log, tail
+from . import github_tex
 from .jobs import Jobs
 from .library import Library
-from .store import now_iso, write_json_atomic
+from .store import dir_lock, read_json, now_iso, write_json_atomic
 
 WEB = config.WEB
 mimetypes.add_type("image/webp", ".webp")
@@ -28,6 +30,33 @@ MAX_UPLOAD = 200 * 1024 * 1024
 def _safe(base: Path, rel: str) -> Path | None:
     target = (base / rel).resolve()
     return target if target.is_relative_to(base.resolve()) and target.is_file() else None
+
+
+def _pdf_writing(ws):
+    paper = ws.load("paper") or {}
+    reader = ws.load("reader") or {}
+    blocks = {b["id"]: b for b in paper.get("blocks", [])}
+    notes = []
+    for note in (reader.get("notes") or {}).values():
+        if note.get("deleted") or not (note.get("body") or "").strip():
+            continue
+        block = blocks.get(note.get("anchor"), {})
+        page = block.get("page")
+        context = note.get("quote") or block.get("en") or ""
+        notes.append((f"第 {page} 页 " if page else "") + (f"「{context}」 " if context else "") + note["body"])
+    general = (reader.get("paper_note") or {}).get("body")
+    if general:
+        notes.append(general)
+    draft = read_json(ws.root / "writing.json")
+    if draft is None:
+        import pdfplumber
+        with pdfplumber.open(ws.root / "source.pdf") as pdf:
+            pages = []
+            for i, page in enumerate(pdf.pages, 1):
+                cache = ws.root / "extract" / f"page-{i:03d}.txt"
+                pages.append(cache.read_text(encoding="utf-8") if cache.exists() else page.extract_text() or "")
+        draft = {"text": "\n\n".join(t.strip() for t in pages if t.strip()), "comment": "\n\n".join(notes)}
+    return {**draft, "notes": notes, "title": paper.get("meta", {}).get("title_en") or ws.id}
 
 
 class App:
@@ -152,6 +181,18 @@ class Handler(BaseHTTPRequestHandler):
         app, lib = self.app, self.app.lib
         if path in ("/", "/index.html"):
             return self._file(WEB / "library.html")
+        if path == "/write":
+            return self._file(WEB / "write.html")
+        if path == "/api/writing":
+            paper_id = parse_qs(url.query).get("paper")
+            if paper_id:
+                ws = lib.ws(paper_id[0])
+                if not ws:
+                    return self._json(404, {"error": "没有这篇论文"})
+                draft = _pdf_writing(ws)
+            else:
+                draft = read_json(lib.root / "writing.json", {})
+            return self._json(200, {"token": app.token, **draft})
         if path.startswith("/read/"):
             return self._file(WEB / "reader.html")
         if path.startswith("/web/"):
@@ -227,19 +268,90 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         app, lib = self.app, self.app.lib
 
+        if path == "/api/writing/github/sync":
+            return self._json(200, github_tex.sync(json.loads(self._body())))
+        if path == "/api/writing/github":
+            return self._json(200, github_tex.fetch(json.loads(self._body())))
+        if path in ("/api/writing", "/api/writing/revise"):
+            body = json.loads(self._body())
+            draft = {key: body[key] for key in ("text", "comment", "suggestion")}
+            if not all(isinstance(value, str) for value in draft.values()):
+                raise ValueError("稿件和批注需要是文本")
+            if path.endswith("/revise"):
+                if not draft["text"].strip() or not draft["comment"].strip():
+                    raise ValueError("请填写正文和修改意见")
+                prompt = ("你是写作编辑。按作者的批注修改稿件，保留原意、数据和未涉及的内容。"
+                          "原稿如为 LaTeX，保留命令、公式、标签和引用，直接返回源码。沿用原稿语言，除非作者要求翻译。只返回完整修改稿。\n"
+                          + json.dumps({"原稿": draft["text"], "批注": draft["comment"]}, ensure_ascii=False))
+                with tempfile.TemporaryDirectory() as folder:
+                    suggestion = engines.run(config.load(), prompt, Path(folder)).strip()
+                if not suggestion:
+                    raise ValueError("写作引擎返回了空稿，请重试")
+                return self._json(200, {"suggestion": suggestion})
+            root = lib.root
+            if "paper" in q:
+                ws = lib.ws(q["paper"])
+                if not ws:
+                    return self._json(404, {"error": "没有这篇论文"})
+                root = ws.root
+            file = root / "writing.json"
+            with dir_lock(root, ".writing.lock"):
+                previous = read_json(file, {})
+                version = previous.get("version", 0)
+                if body["version"] != version:
+                    return self._json(409, {"error": "另一页已保存新稿。请复制本页改动，再刷新。"})
+                source = body.get("github", previous.get("github"))
+                if source:
+                    draft["github"] = github_tex.source_info(source)
+                write_json_atomic(file, {**draft, "version": version + 1})
+            return self._json(200, {"version": version + 1})
+
         if path == "/api/import":  # 请求体就是 PDF 文件
             data = self._body()
             ws, fresh = lib.create_from_pdf(data, q.get("name", "paper.pdf"))
             if fresh:
                 app.jobs.enqueue(ws, translate_after=q.get("translate", "1") == "1", scope=q.get("scope"))
             return self._json(200, {"id": ws.id, "new": fresh})
-        if path in ("/api/import-url", "/api/import-arxiv"):
+        if path == "/api/import-github/files":
+            return self._json(200, github_tex.fetch(json.loads(self._body()), (".pdf", ".tex")))
+        if path in ("/api/import-url", "/api/import-arxiv", "/api/import-github"):
             body = json.loads(self._body() or b"{}")
-            data, name, meta = lib.fetch(body.get("ref", ""))  # sources.SourceError 是 ValueError，回 400
+            source = None
+            if path == "/api/import-github":
+                repo = github_tex.repo_name(body["repo"])
+                branch = body["branch"]
+                pdf = body.get("pdf")
+                if body.get("tex"):
+                    source = github_tex.source_info({**body["tex"], "repo": repo, "branch": branch})
+                    tex = github_tex.fetch(source)["text"]
+                if pdf:
+                    if not pdf["path"].lower().endswith(".pdf"):
+                        raise ValueError("请选择 PDF 文件")
+                    data = github_tex.blob_bytes(repo, pdf["blob"])
+                    if not data.startswith(b"%PDF-"):
+                        raise ValueError("这个文件不是 PDF。若使用 Git LFS，请先下载实际 PDF。")
+                    path_in_repo = pdf["path"]
+                elif source:
+                    data = github_tex.compile_pdf(source)
+                    path_in_repo = source["path"]
+                else:
+                    raise ValueError("请选择 PDF 或主 LaTeX 文件")
+                name = Path(path_in_repo).with_suffix(".pdf").name
+                meta = {"url": f"https://github.com/{repo}/blob/{quote(branch, safe='')}/{quote(path_in_repo)}"}
+            else:
+                data, name, meta = lib.fetch(body.get("ref", ""))
             ws, fresh = lib.create_from_pdf(data, name, meta)
+            linked = False
+            if source:
+                file = ws.root / "writing.json"
+                with dir_lock(ws.root, ".writing.lock"):
+                    if not file.exists():
+                        write_json_atomic(file, {"text": tex, "comment": "", "suggestion": "",
+                                                 "github": source, "version": 1})
+                        linked = True
             if fresh:
                 app.jobs.enqueue(ws, translate_after=bool(body.get("translate", True)), scope=body.get("scope"))
-            return self._json(200, {"id": ws.id, "new": fresh})
+            return self._json(200, {"id": ws.id, "new": fresh, "linked": linked})
         if path == "/api/config":
             patch = json.loads(self._body() or b"{}")
             patch.pop("library_dir", None)

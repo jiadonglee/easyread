@@ -4,26 +4,62 @@
   PR.editingKey = null;
   const draftKey = (key) => "pr-draft-" + PR.paperKey + "-" + key;
 
-  PR.editZh = function (zh) {
+  PR.editZh = function (zh, selection) {
     if (PR.editingKey) return;
     PR.hideBlockbar && PR.hideBlockbar();
     const key = zh.dataset.key;
+    const source = key.endsWith("#en");
     const blockId = zh.closest(".blk").dataset.id;
     const current = PR.textFor(key);
     const draft = PR.ls.get(draftKey(key), null);
     const edited = !!PR.editOf(key);
     PR.editingKey = key;
     const wrapEl = PR.el("div", { class: "editor-wrap" });
-    const ta = PR.el("textarea", { class: "editor", spellcheck: "false", "aria-label": "编辑译文" });
+    const ta = PR.el("textarea", { class: "editor", spellcheck: "false", "aria-label": source ? "编辑原文" : "编辑译文" });
     ta.value = draft != null && draft !== current ? draft : current;
     const bar = PR.el("div", { class: "editor-bar" },
       "<span>" + (draft != null && draft !== current ? "已恢复上次没保存的草稿 · " : "") + "Ctrl+Enter 保存 · Esc 取消 · 支持 $公式$、**粗体**</span>" +
-      '<span class="grow"></span>' + (edited ? '<button data-e="revert">恢复译者稿</button>' : "") +
+      '<span class="grow"></span>' + (edited ? '<button data-e="revert">' + (source ? "恢复原文" : "恢复译者稿") + '</button>' : "") +
       '<button data-e="cancel">取消</button><button data-e="save" class="primary">保存</button>');
-    wrapEl.append(ta, bar);
+    wrapEl.append(ta);
+    if (PR.canAsk()) {
+      const hint = PR.el("textarea", {class:"input", rows:"2", placeholder:"给 AI 的修改意见，可用中文"});
+      const revise = PR.el("button", {class:"btn sm", type:"button"}, "按意见改写");
+      if (selection) {
+        const excerpt = PR.el("div", {class:"hint"});
+        excerpt.textContent = (selection.translated ? "选中的译文：" : "选中文字：") + selection.quote;
+        wrapEl.append(excerpt);
+      }
+      wrapEl.append(hint, revise);
+      revise.onclick = async () => {
+        if (!hint.value.trim()) { hint.focus(); return; }
+        const start = ta.selectionStart, end = ta.selectionEnd;
+        const part = start !== end;
+        const text = part ? ta.value.slice(start, end) : ta.value;
+        const focus = !part && selection ? "只改选中文字对应的部分：" + selection.quote + "\n" : "";
+        revise.disabled = ta.readOnly = true;
+        revise.textContent = "正在改写…";
+        try {
+          const result = await PR.api("/api/writing/revise", {method:"POST",body:{text, comment:focus + hint.value, suggestion:""}});
+          if (!wrapEl.isConnected) return;
+          if (part) ta.setRangeText(result.suggestion, start, end, "select");
+          else ta.value = result.suggestion;
+          ta.dispatchEvent(new Event("input"));
+          PR.toast("改写已填入，可继续编辑或保存");
+        } catch (err) { PR.toast(PR.esc(err.message)); }
+        finally { ta.readOnly = revise.disabled = false; revise.textContent = "按意见改写"; }
+      };
+    }
+    wrapEl.append(bar);
     zh.replaceChildren(wrapEl);
     PR.autosize(ta);
     ta.focus();
+    if (selection && !selection.translated) {
+      const q = selection.quote;
+      const at = ta.value.startsWith(q, selection.offset) ? selection.offset :
+        (ta.value.indexOf(q) === ta.value.lastIndexOf(q) ? ta.value.indexOf(q) : -1);
+      if (at >= 0) ta.setSelectionRange(at, at + q.length);
+    }
     const saveDraft = PR.debounce(() => PR.ls.set(draftKey(key), ta.value), 400);
     ta.addEventListener("input", () => { PR.autosize(ta); saveDraft(); PR.layoutMargin(); });
 
@@ -49,8 +85,8 @@
   };
 
   document.addEventListener("dblclick", (e) => {
-    const zh = e.target.closest("#paper .zh[data-key]");
-    if (!zh || e.target.closest("a, button, textarea") || zh.closest(".blk-references")) return;
+    const zh = e.target.closest("#paper [lang=en][data-key], #paper .zh[data-key]");
+    if (!zh || e.target.closest("a, button, textarea, .editor-wrap") || zh.closest(".blk-references")) return;
     getSelection().removeAllRanges();
     PR.$("#selbar").classList.remove("open");
     PR.editZh(zh);
