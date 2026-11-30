@@ -32,6 +32,14 @@
       '<label class="field"><span>' + PR.t("博客链接、论文链接、arXiv 编号、DOI 或论文标题") + '</span><div class="inline"><input class="input" id="arxivRef" placeholder="' + PR.t("2411.00640 · 10.18653/v1/N19-1423 · 论文或博客网页链接 · 论文标题") + '">' +
       '<button class="btn accent" id="arxivGo">' + PR.t("导入") + "</button></div></label>" +
       '<label class="field"><span>' + PR.t("链接类型") + '</span><select class="input" id="impKind"><option value="auto">' + PR.t("自动识别") + '</option><option value="web">' + PR.t("网页 / 博客（保留原排版）") + '</option><option value="pdf">' + PR.t("PDF 论文") + '</option></select><span class="hint">' + PR.t("博客保留网页排版、图片和链接；页码范围仅用于 PDF。读博客原文无需模型。") + '</span></label>' +
+      '<details id="githubImport"><summary>' + PR.t("从 GitHub 导入") + '</summary>' +
+      '<label class="field"><span>' + PR.t("GitHub 仓库") + '</span><input class="input" id="githubRepo" placeholder="' + PR.esc(PR.t("owner/repo 或仓库首页链接")) + '"></label>' +
+      '<label class="field"><span>' + PR.t("分支（可选）") + '</span><input class="input" id="githubBranch" placeholder="' + PR.esc(PR.t("默认分支")) + '"></label>' +
+      '<button class="btn" id="githubFind">' + PR.t("查找文件") + '</button><p id="githubStatus" class="hint" role="status"></p>' +
+      '<div id="githubFiles" hidden><label class="field" id="githubModeField"><span>' + PR.t("导入来源") + '</span>' +
+      '<select class="input" id="githubMode"><option value="tex">' + PR.t("从 LaTeX 编译") + '</option><option value="pdf">' + PR.t("使用仓库里的 PDF") + '</option></select></label>' +
+      '<label class="field" id="githubPdfField"><span>' + PR.t("论文 PDF") + '</span><select class="input" id="githubPdf"></select></label>' +
+      '<label class="field" id="githubTexField"><span id="githubTexLabel">' + PR.t("主 LaTeX 文件") + '</span><select class="input" id="githubTex"></select></label></div></details>' +
       '<div class="imp-bulk"><button class="linkish" id="folderGo">' + PR.icon("folder", "sm") + PR.t("导入整个文件夹") + "</button>" +
       '<button class="linkish" id="zoteroGo">' + PR.icon("upload", "sm") + PR.t("从 Zotero 迁移整个文献库") + "</button></div>" +
       '<div class="imp-opts"><span class="imp-lbl">' + PR.t("导入后") + '</span><div class="seg" id="afterSeg">' + AFTER.map(([k, l, tip]) => '<button data-after="' + k + '" title="' + PR.esc(tip) + '" class="' + (after === k ? "on" : "") + '"' + (off && k !== "none" ? " disabled" : "") + ">" + l + "</button>").join("") + "</div>" +
@@ -45,7 +53,17 @@
       '<button class="linkish" id="impEngine" title="' + PR.t("增删模型在设置 → 模型") + '">' + PR.t("管理模型") + "</button></div>" +
       '<div id="impExtra"' + (after === 'translate' ? '' : ' hidden') + '>' + PR.translationExtraHtml() + '</div>' +
       PR.pdfExport.optionHtml() +
-      '<div class="actions"><button class="btn" id="impClose">' + PR.t("关闭") + "</button></div>";
+      '<div class="actions import-actions"><button class="btn" id="impClose">' + PR.t("关闭") + '</button>' +
+      '<button class="btn accent" id="githubGo" disabled hidden>' + PR.t("导入 PDF") + '</button></div>';
+    const githubPanel = PR.$("#githubImport");
+    const githubButton = PR.$("#githubGo");
+    githubPanel.addEventListener("toggle", () => { githubButton.hidden = !githubPanel.open; });
+    if (ref && /^https:\/\/github\.com\/[^/]+\/[^/]+\/?$/i.test(ref)) {
+      githubPanel.open = true;
+      PR.$("#githubRepo").value = ref;
+      findGithub(PR.$("#githubFind"));
+      ref = "";
+    }
     dlg.classList.add("open");
     setTimeout(() => {
       if (!dlg.classList.contains("open")) return;
@@ -86,6 +104,8 @@
     if (e.target === dlg || e.target.closest("#impClose")) close();
     if (e.target.closest("#pick")) { delete PR.$("#fileInput").dataset.pdfOnly; PR.$("#fileInput").click(); }
     if (e.target.closest("#arxivGo")) importRef(PR.$("#arxivRef").value);
+    if (e.target.closest("#githubFind")) findGithub(e.target.closest("#githubFind"));
+    if (e.target.closest("#githubGo")) importGithub(e.target.closest("#githubGo"));
     if (e.target.closest("#impEngine")) { close(); PR.openSettings(); }
     if (e.target.closest("#zoteroGo")) { close(); PR.openZotero(); }
     if (e.target.closest("#folderGo")) { close(); PR.openFolderImport(!!pref().keepFilename); }
@@ -110,11 +130,16 @@
   // 译成英语（#48）：原文本来就是英文时不用翻译，提示改选“读英文原文”
   const enHint = () => { const t = PR.$("#impTarget"); PR.$("#enTargetHint").hidden = t.hidden || t.value !== "en"; };
   dlg.addEventListener("change", (e) => {
+    if (e.target.id === "githubMode") updateGithubMode();
     if (e.target.id === "impKeepFilename") savePref({ keepFilename: e.target.checked });
     if (e.target.id === "impModel") savePref({ model: e.target.value });
     if (e.target.id === "impTarget") enHint();
   });
   dlg.addEventListener("input", (e) => {  // 边输边存：输完直接点“导入”也用新的页码
+    if (e.target.matches("#githubRepo, #githubBranch")) {
+      PR.$("#githubFiles").hidden = true;
+      PR.$("#githubGo").disabled = true;
+    }
     if (e.target.id === "pgFrom") savePref({ from: +e.target.value || 1 });
     if (e.target.id === "pgTo") savePref({ to: +e.target.value || 1 });
   });
@@ -142,6 +167,80 @@
       input.click();
     }
   };
+
+  let githubSource;
+  async function findGithub(button) {
+    const status = PR.$("#githubStatus");
+    const filesBox = PR.$("#githubFiles");
+    filesBox.hidden = true;
+    const importButton = PR.$("#githubGo");
+    importButton.disabled = true;
+    button.disabled = true;
+    status.textContent = PR.t("正在查找 GitHub 文件…");
+    try {
+      const repo = PR.$("#githubRepo");
+      const branch = PR.$("#githubBranch");
+      const query = {repo: repo.value, branch: branch.value};
+      const result = await PR.api("/api/import-github/files", {method:"POST", body:query});
+      if (!button.isConnected || repo.value !== query.repo || branch.value !== query.branch) return;
+      githubSource = result;
+      const options = extension => result.files.filter(f => f.path.toLowerCase().endsWith(extension))
+        .map(f => new Option(f.path, f.blob));
+      const pdfs = options(".pdf");
+      const sources = options(".tex");
+      PR.$("#githubPdf").replaceChildren(...pdfs);
+      PR.$("#githubTex").replaceChildren(...(pdfs.length ? [new Option(PR.t("暂不关联"), "")] : []), ...sources);
+      PR.$("#githubModeField").hidden = !(pdfs.length && sources.length);
+      PR.$("#githubMode").value = sources.length ? "tex" : "pdf";
+      filesBox.hidden = !result.files.length;
+      importButton.disabled = !result.files.length;
+      updateGithubMode();
+    } catch (err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+  }
+
+  function updateGithubMode() {
+    const compiling = PR.$("#githubMode").value === "tex";
+    const pdf = PR.$("#githubPdf");
+    const tex = PR.$("#githubTex");
+    const optional = tex.querySelector('option[value=""]');
+    if (optional) {
+      optional.hidden = optional.disabled = compiling;
+      if (compiling && !tex.value) tex.selectedIndex = 1;
+    }
+    PR.$("#githubPdfField").hidden = compiling || !pdf.length;
+    PR.$("#githubTexField").hidden = !tex.length;
+    PR.$("#githubTexLabel").textContent = compiling ? PR.t("主 LaTeX 文件") : PR.t("关联 LaTeX 源文件（可选）");
+    PR.$("#githubGo").textContent = compiling ? PR.t("导入 LaTeX") : PR.t("导入 PDF");
+    PR.$("#githubStatus").textContent = (!githubSource.files.length ? PR.t("这个分支没有 PDF 或 LaTeX 文件。") :
+      compiling ? PR.t("选择主 .tex，EasyRead 会自动编译并按下方设置翻译。") : PR.t("选择要导入的 PDF。")) +
+      (githubSource.truncated ? PR.t(" GitHub 只返回了部分目录。") : "");
+  }
+
+  async function importGithub(button) {
+    const status = PR.$("#githubStatus");
+    const selected = id => {
+      const option = PR.$(id).selectedOptions[0];
+      return option && option.value ? {path:option.text, blob:option.value} : null;
+    };
+    const {repo, branch} = githubSource;
+    const compiling = PR.$("#githubMode").value === "tex";
+    const pdf = compiling ? null : selected("#githubPdf");
+    const tex = selected("#githubTex");
+    if (compiling ? !tex : !pdf) return;
+    button.disabled = true;
+    status.textContent = pdf ? PR.t("正在导入…") : PR.t("正在下载并编译 LaTeX…");
+    try {
+      const result = await PR.api("/api/import-github", {method:"POST", body:{repo, branch, pdf, tex, ...opts()}});
+      if (button.isConnected) close();
+      await L.load();
+      L.select(result.id);
+      const note = tex ? (result.linked ? PR.t("，已关联 LaTeX 源文件") : PR.t("，保留已有改稿")) : "";
+      PR.toast((result.new ? PR.t("已从 GitHub 导入") : PR.t("这篇已经在库里了")) + note,
+        {label:PR.t("打开"), fn:() => L.openReader(result.id)}, 6000);
+    } catch (err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+  }
 
   async function importFiles(files, pdfOnly = false) {
     const pdfs = files.filter((f) => /\.pdf$/i.test(f.name) || f.type === "application/pdf");

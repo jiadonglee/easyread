@@ -315,3 +315,11 @@ body.resizing { cursor: col-resize; user-select: none; }
   .topbar .brand span { display: none; }
   .topbar .search { margin-left: 0; }
 }
+
+#importDlg .import-actions {
+  position: sticky;
+  bottom: -22px;
+  background: var(--surface);
+  padding: 10px 0;
+}
+#githubFiles select { max-width: 100%; }

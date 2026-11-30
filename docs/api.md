@@ -66,3 +66,6 @@ easyread://open?id=<论文 id>
 ### 阅读字体与自动导入
 
 `GET /api/fonts` 返回本机字体族名数组 `fonts`。文件夹的 `POST /api/migrate/scan` 返回 `watch`（未启用为 null）。`POST /api/migrate/watch` 接收绝对路径 `path`、布尔值 `enabled`，以及可选的 `link` 和 `keep_filename`。启用后会收取该目录已有和新增的完整 PDF，沿用普通分类；取消只停止监听。
+
+
+GitHub repository files can be listed with `POST /api/import-github/files` (`repo`, optional `branch`). `POST /api/import-github` accepts the returned repository and branch, a `pdf` or `tex` file object (`path`, `blob`), and the same translation options as URL import. Supplying only `tex` compiles the project locally. `GET /api/writing` and `POST /api/writing` load and save drafts, optionally scoped to a paper by the `paper` query parameter.

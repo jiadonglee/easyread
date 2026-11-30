@@ -21,7 +21,7 @@
   /* ---------- 译文取值：key 形如 "s1-p1"、"tab1#caption"、"s1-recs#2" ---------- */
   PR.blockById = {};
   function fields(key) {  // [译文, 原文]
-    const [id, field] = key.split("#");
+    const [id, field] = key.replace(/#en$/, "").split("#");
     const b = PR.blockById[id];
     if (!b) return ["", ""];
     if (field === "caption") return [b.caption_zh || "", b.caption_en || ""];
@@ -29,7 +29,7 @@
     if (field != null && /^\d+$/.test(field)) { const it = (Array.isArray(b.items) ? b.items : [])[+field] || {}; return [it.zh || "", it.en || ""]; }
     return [b.zh || "", b.en || ""];
   }
-  PR.agentText = function (key) { const [zh, en] = fields(key); return zh || en; };
+  PR.agentText = function (key) { const [zh, en] = fields(key); return key.endsWith("#en") ? en : zh || en; };
   /* 这处还没有译文、正文排的是英文原文（只读原文） */
   PR.isEnKey = function (key) { const [zh, en] = fields(key); return !zh && !!en && !PR.editOf(key); };
   PR.hasZh = (b) => !!(b.zh || b.caption_zh || b.image_zh || PR.hasTranslatedFigure(b) || (Array.isArray(b.items) && b.items.some((i) => i && i.zh)));
@@ -81,14 +81,18 @@
   const sentMd = (key, side, text) => (PR.sentMd ? PR.sentMd(key, side, text) : PR.md(text, PR.footnoteOptions(key)));
   function zhDiv(key) {
     const en = PR.isEnKey(key) ? ' lang="en"' : "";
-    return '<div class="zh' + (en ? " en-main" : "") + '"' + en + ' data-key="' + PR.esc(key) + '">' + sentMd(key, "zh", PR.textFor(key)) + staleTag(key) + "</div>";
+    return '<div class="zh' + (en ? " en-main" : "") + '"' + en + ' data-key="' + PR.esc(key) + '">' + sentMd(key, en ? "en" : "zh", PR.textFor(en ? key + "#en" : key)) + staleTag(key) + "</div>";
   }
   const enIfZh = (key, text) => (PR.isEnKey(key) ? "" : enDiv(text, key));  // 正文已经是英文了，就不再附一份原文
-  function enDiv(text, key) { return text ? '<div class="en" lang="en">' + (key ? sentMd(key, "en", text) : PR.md(text)) + "</div>" : ""; }
+  function enDiv(text, key) {
+    if (!text) return "";
+    return '<div' + (key ? ' data-key="' + PR.esc(key + "#en") + '"' : "") + ' class="en" lang="en">' +
+      (key ? sentMd(key, "en", PR.textFor(key + "#en")) : PR.md(text)) + "</div>";
+  }
 
   function captionHtml(b) {
     const key = b.id + "#caption";
-    const text = PR.textFor(key);
+    const text = PR.textFor(PR.isEnKey(key) ? key + "#en" : key);
     const m = text.match(/^([^：:]{1,12})[：:]/);
     const opts = PR.footnoteOptions(b.id);
     const body = m ? '<span class="label">' + PR.esc(m[1]) + "</span>" + PR.md(text.slice(m[1].length), opts) : PR.md(text, opts);
@@ -141,8 +145,8 @@
       const tag = (b.level || 1) === 1 ? "h2" : "h3";
       const en = PR.isEnKey(b.id);
       return "<" + tag + ' class="zh' + (en ? ' en-main" lang="en"' : '"') + ' data-key="' + b.id + '">' + (b.num ? '<span class="num">' + PR.esc(b.num) + "</span>" : "") +
-        "<span>" + PR.md(PR.textFor(b.id), PR.footnoteOptions(b.id)) + "</span>" + staleTag(b.id) +
-        (b.en && !en ? '<span class="en-title" lang="en">' + PR.md(b.en, { ...PR.footnoteOptions(b.id), cite: false, xref: false }) + "</span>" : "") + "</" + tag + ">";
+        "<span>" + PR.md(PR.textFor(en ? b.id + "#en" : b.id), PR.footnoteOptions(b.id)) + "</span>" + staleTag(b.id) +
+        (b.en && !en ? '<span class="en-title" lang="en" data-key="' + PR.esc(b.id + "#en") + '">' + PR.md(PR.textFor(b.id + "#en"), { ...PR.footnoteOptions(b.id), cite: false, xref: false }) + "</span>" : "") + "</" + tag + ">";
     },
     para: (b) => (b.role === "footnote" ? '<span class="footnote-label"><sup>' + PR.esc(b.num || "") + "</sup></span>" : "") + zhDiv(b.id) + enIfZh(b.id, b.en),
     list(b) {

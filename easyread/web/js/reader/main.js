@@ -150,6 +150,11 @@
       if (p.reader) { Object.assign(PR.prefs, PR.migratePrefs(Object.assign({}, p.reader))); PR.applyPrefs(); }
       PR.useServerUi(p);
     }
+    if (PR.store.mode === "server" && S.paper.meta?.source_type !== "web") {
+      const link = PR.$("#revisePaper");
+      link.href = "/write?paper=" + encodeURIComponent(PR.pid);
+      link.hidden = false;
+    }
     if (PR.store.mode === "static") PR.$("#backBtn").style.display = "none";
     PR.applyFeatures();
     const m = S.paper.meta || {};

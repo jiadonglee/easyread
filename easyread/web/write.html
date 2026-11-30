@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>写作 · EasyRead</title>
+<link rel="stylesheet" href="/web/css/base.css">
+<style>
+main{max-width:900px;margin:auto;padding:28px 5vw}h1{font:600 32px var(--serif-zh);margin:20px 0}
+label{display:block;font-weight:600;margin:16px 0 6px}
+textarea{width:100%;padding:14px;background:var(--surface);border:1px solid var(--rule-2);border-radius:8px;resize:vertical}
+#text,#suggestion{font:18px/1.85 var(--serif-zh);min-height:32vh}
+nav{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}
+#printText{display:none}
+@media print{main{padding:0;max-width:none}main>:not(#printText){display:none!important}#printText{display:block;white-space:pre-wrap;overflow-wrap:anywhere;font:11pt/1.5 serif}}
+</style>
+<main>
+<a id="back" href="/">← 文献库</a><h1>写作</h1><p id="paperTitle" hidden></p>
+<fieldset id="editor" disabled style="border:0;padding:0;margin:0">
+<details id="github"><summary>从 GitHub 导入 LaTeX</summary>
+<label for="repo">GitHub 仓库</label><input class="input" id="repo" placeholder="owner/repo 或仓库链接">
+<label for="branch">分支（可留空）</label><input class="input" id="branch" placeholder="默认分支">
+<button class="btn" id="listTex">查找 .tex 文件</button>
+<div id="picker" hidden><label for="texFile">源文件</label><select class="input" id="texFile" style="max-width:100%"></select>
+<button class="btn" id="loadTex">导入到正文</button></div>
+</details>
+<section id="sync" hidden>
+<nav><span id="source"></span><button class="btn" id="pull">从 GitHub 拉取</button><button class="btn" id="push">推送到 GitHub</button></nav>
+<div id="remote" hidden>
+<label for="remoteText">GitHub 上的版本</label><textarea id="remoteText" rows="8" readonly></textarea>
+<nav><button class="btn" id="takeRemote">采用远端正文</button><button class="btn" id="merge">保留当前正文，以远端为基准</button></nav>
+</div></section>
+<label for="text">正文</label><textarea id="text" placeholder="从这里开始写……"></textarea>
+<label for="comment">修改意见</label><button class="btn" id="notes" hidden>加入阅读页批注</button><textarea id="comment" rows="3" placeholder="例如：把第二段缩成两句，保留最后的数字。"></textarea>
+<nav><button class="btn" id="save">保存草稿</button><button class="btn accent" id="revise">按意见改稿</button></nav>
+<section id="preview" hidden><label for="suggestion">建议稿</label><textarea id="suggestion" readonly></textarea>
+<nav><button class="btn" id="accept">采用并保存</button></nav></section>
+<button class="btn" id="print" hidden>打印 / 保存正文为 PDF</button></fieldset><article id="printText"></article><span id="status" role="status">正在打开草稿……</span>
+</main>
+<script src="/web/js/common/i18n.js"></script>
+<script src="/web/js/writing.js"></script>
+</html>

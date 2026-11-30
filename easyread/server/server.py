@@ -19,7 +19,7 @@ from ..app import cli_models, config, i18n, open_link, prefs, updates
 from ..engines import detect, engines, usage
 from ..translate import langs
 from ..library import citations, trash
-from . import citation_import, settings_api, library_api, jobs_api, paper_api, wsock
+from . import citation_import, settings_api, library_api, jobs_api, paper_api, writing_api, wsock
 from .babeldoc_api import BabelDocJobs
 from ..app.log import log, tail
 from ..bulk import api as bulk_api
@@ -111,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError(tr("文件太大"))
         return self.rfile.read(n) if n else b""
 
-    def _import_result(self, ws, fresh, translate_after, scope, read=False, model="", target="", translation_extra="", citation=None):
+    def _import_result(self, ws, fresh, translate_after, scope, read=False, model="", target="", translation_extra="", citation=None, linked=None):
         # A failed first preparation still leaves a library entry. Re-importing
         # that PDF must retry preparation instead of silently skipping it.
         paper = ws.load("paper") or {}
@@ -129,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
                 scope = "all"
             self.app.jobs.enqueue(ws, translate_after=translate_after, scope=scope, read=read, model=model, translation_extra=translation_extra)
         result = {"id": ws.id, "new": fresh, "queued": queued}
+        if linked is not None:
+            result["linked"] = linked
         if translation:
             result["translation"] = translation
         if citation:
@@ -166,6 +168,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._redirect("/")
         if path == "/web/tabs.html":
             return self._page(WEB / "tabs.html")
+        if path == "/write":
+            return self._page(WEB / "write.html")
+        if path == "/api/writing":
+            return writing_api.get(self, parse_qs(url.query))
         if path.startswith("/read/"):
             return self._page(WEB / "reader.html")
         if path == "/open":  # 外部工具打开指定论文/段落；桌面版的 easyread://open 也转到这里
@@ -327,6 +333,8 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         app, lib = self.app, self.app.lib
 
+        if path in writing_api.POST:
+            return writing_api.post(self, path, q, json.loads(self._body() or b"{}"))
         if path in library_api.POST:
             return self._json(200, library_api.post(app, path, json.loads(self._body() or b"{}")))
         if path in jobs_api.POST:  # 一键停止翻译

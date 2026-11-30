@@ -245,6 +245,12 @@
       (PR.canChat && PR.canChat() && PR.feature("chat") ? '<button data-s="chat" title="' + PR.t("把这句引用到问 AI（可以引用多段）") + '">' + PR.icon("sparkle", "sm") + (PR.chatOpen && PR.chatOpen() ? PR.t("引用到对话") : PR.t("问 AI")) + "</button>" : "") +
       (pendingSel.side || pendingSel.parts || pendingSel.math ? "" : '<button data-s="en" title="' + PR.t("看这段英文") + '">' + PR.icon("en", "sm") + PR.t("原文") + "</button>") +
       '<button data-s="copy" title="' + PR.t("复制") + '">' + PR.icon("copy", "sm") + "</button>";
+    const {anchor, key, side, parts, math} = pendingSel;
+    if (!parts && !math && PR.feature?.("edit") && S.paper.meta?.source_type !== "web" &&
+        PR.blockById[anchor] && PR.blockKeys(PR.blockById[anchor]).includes(key)) {
+      if (!side) bar.insertAdjacentHTML("afterbegin", '<button data-s="edit-selected">' + PR.t("改译文") + '</button>');
+      if (PR.agentText(key + "#en")) bar.insertAdjacentHTML("afterbegin", '<button data-s="edit-source">' + PR.t("改原文") + '</button>');
+    }
     bar.classList.add("open");
     const r = pendingSel.rect, w = bar.offsetWidth;
     const x = Math.min(innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
@@ -283,6 +289,15 @@
       selbar().classList.remove("open");
       getSelection().removeAllRanges();
       PR.webClearSelection?.();
+    }
+    if (kind === "edit-source") {
+      PR.editOriginal(anchor, key, {quote, offset:start, translated:side !== "en"});
+      return;
+    }
+    if (kind === "edit-selected") {
+      const host = document.getElementById("b-" + anchor).querySelector('.zh[data-key="' + CSS.escape(key) + '"]');
+      if (host) PR.editZh(host, {quote, offset:start});
+      return;
     }
     if (kind === "paper-note") { PR.openPaperNote(); PR.paperNoteEditor.insertSources(parts || [{ anchor, quote, quoteContent }]); return; }
     if (kind === "translate") { PR.translateSelection({ anchor, quote, rect }); return; }

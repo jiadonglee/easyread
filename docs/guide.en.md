@@ -126,6 +126,10 @@ With PDF follow enabled, scroll either the translation or the PDF. Both panes hi
 3. Translation runs in the background page by page. Translated parts are readable immediately; untranslated pages show the original. Importing more than 5 PDFs at once asks before translating them all (the default is "Import only"); "Stop translation" at the top of the list stops every running job and keeps what is already translated.
 4. Click a paragraph for its action bar; select text to highlight, note or ask. Shortcuts are listed and editable under Settings → Shortcuts; the question mark at top right has help and updates.
 
+### Importing from GitHub and revising text
+
+From the library import menu, select a GitHub repository and branch. Import an existing PDF, or select the main `.tex` file to build it with local latexmk and translate it with the selected import settings. The writing page can pull and push the linked LaTeX file. Pushing requires an authenticated GitHub CLI with write access to the branch. In the PDF reader, select text to edit or request a revision in place.
+
 ## Reading with an AI agent
 
 EasyRead ships with a CLI, so agents like Claude Code or Codex can read your notes and questions in a conversation, write answers next to the right paragraphs, or translate / re-translate pages themselves. The skill is in [`skill/paper-reading/SKILL.md`](../skill/paper-reading/SKILL.md); put that folder in `~/.claude/skills/` or `~/.codex/skills/`.
